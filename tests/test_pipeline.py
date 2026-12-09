@@ -7,7 +7,7 @@ from core.params import DepthParams
 from realtime.pipeline import process_frame
 
 
-_H, _W = config.IMAGE_SIZE[1], config.IMAGE_SIZE[0]   # (H,W)=(352,528)。数値は config から導く
+_H, _W = config.IMAGE_SIZE[1], config.IMAGE_SIZE[0]   # 処理解像度の (H,W)。数値は config から導く
 
 
 def _params() -> DepthParams:

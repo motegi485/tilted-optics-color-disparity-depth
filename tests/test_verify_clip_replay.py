@@ -60,7 +60,9 @@ def _make_session(tmp_path, monkeypatch, png_idx, npy_idx):
     (out / "meta.json").write_text(json.dumps({"params_path": str(params_csv)}), encoding="utf-8")
     w, h = config.WEBCAM_NATIVE_SIZE
     tex = cv2.GaussianBlur(np.random.default_rng(0).integers(0, 256, size=(h, w), dtype=np.uint8), (7, 7), 0)
-    raw = np.dstack([np.roll(tex, 2, axis=1), tex, tex])        # 青を赤から水平にずらし、推論帯に入る視差を作る
+    # 青を赤からずらし、推論帯に入る視差を作る。raw は横倒しなので、raw の縦（axis=0）が正立後の水平になる
+    # （反時計回り 90° では raw の行番号が正立画像の列番号になる）。
+    raw = np.dstack([np.roll(tex, 2, axis=0), tex, tex])
     depth = process_frame(preprocess(raw), load_params(params_csv))
     assert np.count_nonzero(~np.isnan(depth)) > 0
     for i in png_idx:
@@ -107,7 +109,8 @@ def test_main_no_warning_when_recorded_conditions_match(tmp_path, monkeypatch, c
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     meta["config"] = {k: (list(v) if isinstance(v, tuple) else v) for k, v in (
         (k, getattr(config, k)) for k in ("IMAGE_SIZE", "KERNEL_SIZE", "SEARCH_RANGE_X", "EDGE_TH",
-                                          "DISP_MAX", "INFER_BAND_LOW", "INFER_BAND_HIGH"))}
+                                          "DISP_MAX", "INFER_BAND_LOW", "INFER_BAND_HIGH",
+                                          "SENSOR_ROTATION", "WEBCAM_NATIVE_SIZE", "WEBCAM_CROP_W", "EPS_DEN"))}
     meta["params"] = dict(_PARAMS)
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
 

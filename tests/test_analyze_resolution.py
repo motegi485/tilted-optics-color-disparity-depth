@@ -20,9 +20,15 @@ from tools.analyze_resolution import (
     parse_size,
 )
 
-W0 = config.IMAGE_SIZE[0]
-TRUE = DepthParams(v_pos=426000.0, u_pos=-61.0, a_pos=-26.4, w_pos=0.0,
-                   v_neg=411000.0, u_neg=-17.4, a_neg=-22.8, w_neg=0.0)
+W0, H0 = config.IMAGE_SIZE
+BASE = f"{W0}x{H0}"                       # 基準解像度（config.IMAGE_SIZE）
+HALF = f"{W0 // 2}x{H0 // 2}"             # 0.5 倍
+DOUBLE = f"{W0 * 2}x{H0 * 2}"             # 2 倍
+# 合成用の係数。u は「画面の下端から見た合焦行の位置」を 352 行の画面と同じにするため (H0 − 352) だけずらす
+# （近距離では neg 枝の合焦行が下端の外に出る、という関係を画面の行数によらず保つ）。
+_DU = float(H0 - 352)
+TRUE = DepthParams(v_pos=426000.0, u_pos=-61.0 + _DU, a_pos=-26.4, w_pos=0.0,
+                   v_neg=411000.0, u_neg=-17.4 + _DU, a_neg=-22.8, w_neg=0.0)
 CALIB_ALL = list(range(1000, 4001, 200))     # 校正用の 16 距離
 CORE = list(range(1400, 3201, 200))          # 評価用の中核 10 距離
 
@@ -49,8 +55,8 @@ def _synthetic_disparity(depth: float, size: tuple[int, int], *, noise_px: float
 
 
 def test_parse_size_and_assign_group():
-    assert parse_size("1056x704") == (1056, 704) and parse_size("264X176") == (264, 176)
-    for bad in ("1056", "1056x", "640x480", "axb", "528x352x3"):
+    assert parse_size(DOUBLE) == (W0 * 2, H0 * 2) and parse_size(HALF.upper()) == (W0 // 2, H0 // 2)
+    for bad in ("1056", "1056x", "640x480", "axb", "528x352x3", f"{H0}x{W0}"):   # 最後は縦横が逆
         with pytest.raises(ValueError):
             parse_size(bad)
     assert assign_group(1500, CORE) == "interior" and assign_group(1400, CORE) == "at_calib"
@@ -112,11 +118,11 @@ def test_cli_end_to_end_scales_settings_and_recovers_scaled_coefficients(tmp_pat
     out = tmp_path / "out"
     sessions = ["dist_1300", "dist_1500", "dist_2100", "dist_3100", "dist_3300"]
     rc = main(["--sessions", *sessions, "--calib-raw-dir", str(raw_dir), "--calib-distances", *map(str, CORE),
-               "--image-sizes", "264x176", "528x352", "1056x704", "--base-kernel", "17", "--base-search-range", "41",
+               "--image-sizes", HALF, BASE, DOUBLE, "--base-kernel", "17", "--base-search-range", "41",
                "--frames-per-session", "2", "--out-dir", str(out), "--no-plots", "--no-bench"])
     assert rc == 0
     rows = _read(out / "settings.csv")
-    assert list(rows[0].keys()) == COLUMNS and [r["width"] for r in rows] == ["264", "528", "1056"]   # 小さい順
+    assert list(rows[0].keys()) == COLUMNS and [r["width"] for r in rows] == [str(W0 // 2), str(W0), str(W0 * 2)]   # 小さい順
     assert [(int(r["kernel_size"]), int(r["search_range_x"])) for r in rows] == [(9, 21), (17, 41), (35, 83)]
     assert [float(r["scale"]) for r in rows] == [0.5, 1.0, 2.0] and all(float(r["edge_th"]) == config.EDGE_TH for r in rows)
     for r in rows:
@@ -143,9 +149,9 @@ def test_cli_end_to_end_scales_settings_and_recovers_scaled_coefficients(tmp_pat
                                                        ("dist_3300", "extrap")}
     assert _read(out / "bench.csv") == []
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-    assert summary["image_sizes"] == ["264x176", "528x352", "1056x704"] and summary["calib_distances"] == CORE
+    assert summary["image_sizes"] == [HALF, BASE, DOUBLE] and summary["calib_distances"] == CORE
     assert summary["base"] == {"kernel_size": 17, "search_range_x": 41, "edge_th": float(config.EDGE_TH),   # T は config 既定
-                               "image_size": [528, 352]}
+                               "image_size": [W0, H0]}
     assert summary["bench_frames"] == [] and summary["scale_edge_th"] is False
 
 
@@ -157,12 +163,12 @@ def test_cli_all_distances_skips_sparse_near_depths_and_groups_at_calib(tmp_path
     raw_dir.mkdir()
     out = tmp_path / "out"
     rc = main(["--sessions", "dist_1000", "dist_1200", "dist_1500", "dist_3900", "dist_4000",
-               "--calib-raw-dir", str(raw_dir), "--image-sizes", "528x352", "--frames-per-session", "2",
+               "--calib-raw-dir", str(raw_dir), "--image-sizes", BASE, "--frames-per-session", "2",
                "--scale-edge-th", "--out-dir", str(out), "--no-plots", "--no-bench"])
     assert rc == 0
     row = _read(out / "settings.csv")[0]
     assert row["calib_ok"] == "True" and row["calib_distances"] == " ".join(map(str, CALIB_ALL))
-    assert row["skipped"] == "1000" and row["n_skipped"] == "1"                     # y0_neg=394 > 351 → neg 枝が空
+    assert row["skipped"] == "1000" and row["n_skipped"] == "1"                     # 1000 mm は neg 枝の合焦行が画面下端の外 → neg 枝が空
     assert (row["n_interior"], row["n_at_calib"], row["n_extrap"]) == ("2", "2", "1")
     per = {(r["session"], r["gate"]): r for r in _read(out / "per_session.csv")}
     assert per[("dist_1000", "nogate")]["group"] == "extrap"                       # 1000 は校正から外れたので外挿
@@ -186,7 +192,7 @@ def test_cli_bench_reads_raw_frame_and_scales_it(tmp_path, monkeypatch):
     raw_dir.mkdir()
     out = tmp_path / "out"
     rc = main(["--sessions", "dist_1500", "--calib-raw-dir", str(raw_dir), "--captures-dir", str(tmp_path / "captures"),
-               "--image-sizes", "264x176", "--frames-per-session", "2", "--bench-sessions", "dist_1500", "--bench-n", "2",
+               "--image-sizes", HALF, "--frames-per-session", "2", "--bench-sessions", "dist_1500", "--bench-n", "2",
                "--skip-first", "1", "--out-dir", str(out)])                # 図も生成する
     assert rc == 0
     bench = _read(out / "bench.csv")

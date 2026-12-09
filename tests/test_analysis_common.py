@@ -50,7 +50,7 @@ def test_settings_defaults_key_and_limits():
             DispSettings(**bad)
 
 
-SIZES = [(264, 176), (396, 264), (528, 352), (660, 440), (792, 528), (1056, 704)]   # 解像度 6 水準（3:2）
+SIZES = [(176, 264), (264, 396), (352, 528), (440, 660), (528, 792), (704, 1056)]   # 解像度 6 水準（縦長 2:3）
 
 
 def test_round_to_odd_and_scale_factor():
@@ -62,7 +62,7 @@ def test_round_to_odd_and_scale_factor():
             round_to_odd(bad)
     assert [scale_factor(s) for s in SIZES] == [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     assert scale_factor((1056, 704), (528, 352)) == 2.0
-    for bad in ((640, 480), (528, 340), (0, 0), (100, -5)):          # 4:3・3:2 から 1 % 超のずれ・非正
+    for bad in ((640, 480), (528, 352), (352, 540), (0, 0), (100, -5)):   # 4:3・横長・2:3 から 1 % 超のずれ・非正
         with pytest.raises(ValueError):
             scale_factor(bad)
 
@@ -75,10 +75,10 @@ def test_scaled_settings_scales_kernel_search_and_optionally_edge_th():
     assert all(s.edge_th == 30.0 for s in scaled)                      # 既定では T 固定
     assert [tuple(s.image_size) for s in scaled] == SIZES
     assert scaled_settings(base, config.IMAGE_SIZE) == base            # 基準解像度では不変
-    big = scaled_settings(base, (1056, 704))
-    assert big.key() == "K35_S83_T30_W1056xH704" and big.disp_max == 41.0 and big.reach_max == 40.5
-    assert scaled_settings(base, (1056, 704), scale_edge_th=True).edge_th == 15.0
-    assert scaled_settings(base, (264, 176), scale_edge_th=True).edge_th == 60.0
+    big = scaled_settings(base, (704, 1056))
+    assert big.key() == "K35_S83_T30_W704xH1056" and big.disp_max == 41.0 and big.reach_max == 40.5
+    assert scaled_settings(base, (704, 1056), scale_edge_th=True).edge_th == 15.0
+    assert scaled_settings(base, (176, 264), scale_edge_th=True).edge_th == 60.0
     with pytest.raises(ValueError):
         scaled_settings(base, (640, 480))
 
@@ -92,8 +92,10 @@ def _raw() -> np.ndarray:
 def test_preprocess_to_matches_camera_preprocess_at_default_size():
     raw = _raw()
     assert np.array_equal(preprocess_to(raw, config.IMAGE_SIZE), preprocess(raw))
-    small = preprocess_to(raw, (264, 176))
-    assert small.shape == (176, 264, 3)
+    small = preprocess_to(raw, (176, 264))
+    assert small.shape == (264, 176, 3)
+    with pytest.raises(ValueError):
+        preprocess_to(raw, (264, 176))                                   # 横長の指定は正立後の縦長と縦横比が合わない
     with pytest.raises(ValueError):
         preprocess_to(raw[:, :1000], config.IMAGE_SIZE)
 
@@ -101,7 +103,7 @@ def test_preprocess_to_matches_camera_preprocess_at_default_size():
 def test_calib_image_guard():
     ok = RNG.integers(0, 256, size=(H, W, 3), dtype=np.uint8)
     assert calib_image_to_proc(ok, config.IMAGE_SIZE).shape == (H, W, 3)
-    full = RNG.integers(0, 256, size=(720, 1080, 3), dtype=np.uint8)     # 3:2 のフル解像度は許可
+    full = RNG.integers(0, 256, size=(1080, 720, 3), dtype=np.uint8)     # 同じ縦横比（縦長 2:3）のフル解像度は許可
     assert calib_image_to_proc(full, config.IMAGE_SIZE).shape == (H, W, 3)
     with pytest.raises(ValueError):
         calib_image_to_proc(_raw(), config.IMAGE_SIZE)                   # 16:9 の raw 誤投入は拒否
@@ -197,12 +199,12 @@ def test_calib_raw_cache_matches_processed_png_at_default_size(tmp_path):
         ensure_calib_disparity_from_raw(s, raw_dir, distances=[], root=tmp_path / "out")
     with pytest.raises(FileNotFoundError):
         ensure_calib_disparity_from_raw(s, tmp_path / "nope", root=tmp_path / "out")
-    small = scaled_settings(DispSettings(), (264, 176))
+    small = scaled_settings(DispSettings(), (176, 264))
     c = ensure_calib_disparity_from_raw(small, raw_dir, distances=[1400], root=tmp_path / "out")
-    assert np.load(str(c[1400])).shape == (176, 264)
+    assert np.load(str(c[1400])).shape == (264, 176)
     bad = tmp_path / "bad"
     bad.mkdir()
-    cv2.imwrite(str(bad / "1400.png"), preprocess(raws[1400]))            # 528×352 は raw ではない
+    cv2.imwrite(str(bad / "1400.png"), preprocess(raws[1400]))            # 処理済みの画像は raw ではない
     with pytest.raises(ValueError):
         ensure_calib_disparity_from_raw(s, bad, root=tmp_path / "out_bad")   # 別キャッシュ（既存 npy の再利用を避ける）
 

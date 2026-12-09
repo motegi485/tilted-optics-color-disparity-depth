@@ -72,7 +72,7 @@ def test_calibrate_rejects_duplicate_distance(tmp_path, monkeypatch):
 
 
 def test_calibrate_rejects_bad_aspect_ratio(tmp_path, monkeypatch):
-    bad = np.zeros((720, 1280, 3), dtype=np.uint8)   # 16:9。3:2から大きく逸脱
+    bad = np.zeros((720, 1280, 3), dtype=np.uint8)   # 16:9。処理解像度の縦横比から大きく逸脱
     cv2.imwrite(str(tmp_path / "9999.png"), bad)
     monkeypatch.setattr(config, "CALIB_IMGS_DIR", tmp_path)
     monkeypatch.setattr(sys, "argv", ["calibrate.py"])

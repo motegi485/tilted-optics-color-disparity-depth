@@ -69,8 +69,11 @@ def _compare(live: np.ndarray, recomputed: np.ndarray) -> tuple[bool, str]:
 
 # meta.json の "config" に記録される計算設定（runner._write_session_meta と同じキー）。
 # INFER_BAND_* は推論帯の導入後に録画したセッションにしか無い（無い＝推論帯なしで録画）。
+# SENSOR_ROTATION 以降の 4 つは前処理と深度換算の条件で、センサを縦長で使う対応のときに加えた
+# （それより前のセッションには無い＝回転なしの横長で録画。現行設定では再現一致しない）。
 _REPLAY_CONFIG_KEYS = ("IMAGE_SIZE", "KERNEL_SIZE", "SEARCH_RANGE_X", "EDGE_TH", "DISP_MAX",
-                       "INFER_BAND_LOW", "INFER_BAND_HIGH")
+                       "INFER_BAND_LOW", "INFER_BAND_HIGH",
+                       "SENSOR_ROTATION", "WEBCAM_NATIVE_SIZE", "WEBCAM_CROP_W", "EPS_DEN")
 _PARAM_KEYS = ("v_pos", "u_pos", "a_pos", "w_pos", "v_neg", "u_neg", "a_neg", "w_neg")
 
 

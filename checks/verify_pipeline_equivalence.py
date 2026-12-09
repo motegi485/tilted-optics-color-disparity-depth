@@ -29,7 +29,7 @@ from realtime.pipeline import process_frame
 
 
 def load_fixture():
-    """固定 (352,528,3) uint8 BGR フレームを1枚返す。
+    """固定の処理解像度 (H,W,3) uint8 BGR フレームを1枚返す。
     優先: data/test/2300.jpg を cv2.resize(IMAGE_SIZE)。無ければ data/test の任意 .jpg。
     """
     test_dir = config.TEST_DIR
@@ -44,7 +44,7 @@ def load_fixture():
     img = cv2.imread(str(cand))
     if img is None:
         raise RuntimeError(f"画像を読めません: {cand}")
-    frame = cv2.resize(img, config.IMAGE_SIZE)   # (W,H)=(528,352) -> array shape (352,528,3)
+    frame = cv2.resize(img, config.IMAGE_SIZE)   # (W,H) -> array shape (H,W,3)
     return cand.name, frame
 
 

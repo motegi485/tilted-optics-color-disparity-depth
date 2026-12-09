@@ -4,7 +4,7 @@
       （camera.py と同じく config を絶対 import するため、パッケージとして起動する）。
 
 (1) データフロー
-    source.read() -> raw(1280x720) -> preprocess -> proc(352,528,3)
+    source.read() -> raw(1280x720・横倒し) -> preprocess（正立に回転） -> proc(528,352,3)
       -> pipeline.process_frame(proc, params) -> depth_map（NaN 伝播）
       -> 表示（距離範囲ゲートを vmin/vmax で適用・カラーマップ＋距離凡例のカラーバー）＋FPS
       -> 録画（消費フレームのみ: raw -> captures/, depth -> outputs/）
@@ -434,6 +434,12 @@ def _write_session_meta(outputs_dir: Path, params: DepthParams, params_path: str
         },
         "config": {
             "IMAGE_SIZE": list(config.IMAGE_SIZE),
+            # 前処理の条件（センサの向き・回転前の raw の大きさ・切出し幅）。保存する raw は回転前の横長のままなので、
+            # どの向きで録ったかはここでしか分からない。この項目の追加前のセッションの meta.json には無い（＝回転なしの横長）。
+            "SENSOR_ROTATION": config.SENSOR_ROTATION,
+            "WEBCAM_NATIVE_SIZE": list(config.WEBCAM_NATIVE_SIZE),
+            "WEBCAM_CROP_W": config.WEBCAM_CROP_W,
+            "EPS_DEN": config.EPS_DEN,
             "KERNEL_SIZE": config.KERNEL_SIZE,
             "SEARCH_RANGE_X": config.SEARCH_RANGE_X,
             "EDGE_TH": config.EDGE_TH,
@@ -604,7 +610,7 @@ def run(
                     last_id = fid
 
                     t0 = time.perf_counter()
-                    proc = preprocess(raw)             # raw -> (352,528,3)（runner が適用）
+                    proc = preprocess(raw)             # raw -> (528,352,3)・正立（runner が適用）
                     depth = process_frame(proc, params)  # -> depth_map（NaN 伝播・視差上限ゲート＋推論帯のみ適用済み・距離範囲ゲートは表示側）
                     dt = time.perf_counter() - t0      # 純粋な per-frame 計算時間（cFPS 表示の素データ）
 

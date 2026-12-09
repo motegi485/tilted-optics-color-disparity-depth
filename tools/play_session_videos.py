@@ -174,7 +174,7 @@ def _compose_panels(raw: np.ndarray | None, depth: np.ndarray | None) -> np.ndar
             ref = cand.shape[:2]
             break
     if ref is None:
-        ref = (352, 528)
+        ref = (528, 352)                               # (H,W)。縦長の処理解像度（config は import しない方針）
 
     left = _label(_norm(raw, ref), "RAW (pre-processed FOV)")
     right = _label(_norm(depth, ref), "DEPTH (HUD)")
@@ -190,16 +190,18 @@ def _compose(raw: np.ndarray | None, depth: np.ndarray | None,
              idx: int, n: int, fps: float, speed: float, playing: bool) -> np.ndarray:
     # ラベル付き横連結の下に、操作ヒントを含む状態行を足す（対話再生用）。
     row = _compose_panels(raw, depth)
-    status = (f"frame {idx + 1}/{n}   {fps:.1f}fps x{speed:g}   "
-              f"[{'PLAY' if playing else 'PAUSE'}]   SPACE:play/pause  .,:step  []:speed  r:reset  l:loop  q:quit")
-    bar = np.full((28, row.shape[1], 3), 30, dtype=np.uint8)
-    cv2.putText(bar, status, (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1, cv2.LINE_AA)
+    # 縦長（幅 352+3+352=707）では 1 行に収まらないので、状態と操作ヒントを 2 行に分ける。
+    lines = (f"frame {idx + 1}/{n}   {fps:.1f}fps x{speed:g}   [{'PLAY' if playing else 'PAUSE'}]",
+             "SPACE:play/pause  .,:step  []:speed  r:reset  l:loop  q:quit")
+    bar = np.full((46, row.shape[1], 3), 30, dtype=np.uint8)
+    for i, text in enumerate(lines):
+        cv2.putText(bar, text, (8, 18 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1, cv2.LINE_AA)
     return np.vstack([row, bar])
 
 
 def _even_pad(img: np.ndarray) -> np.ndarray:
     # mp4v（MPEG-4）は偶数幅/高さを前提とするエンコーダがあるため、奇数辺は右/下に 1px 黒で詰める。
-    # raw|depth 合成は 528+3+528=1059 のように奇数幅になり得る（仕切り 3px）ため export 前に必ず通す。
+    # raw|depth 合成は 352+3+352=707 のように奇数幅になり得る（仕切り 3px）ため export 前に必ず通す。
     h, w = img.shape[:2]
     pad_h, pad_w = h % 2, w % 2
     if pad_h or pad_w:

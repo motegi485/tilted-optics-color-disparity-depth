@@ -16,6 +16,7 @@ import config
 from core.disparity import calcDisparityByZNCC
 from core.depth import compute_depth
 from core.params import load_params
+from realtime.camera import check_aspect
 
 
 # 回帰アンカー（KERNEL_SIZE=25・SEARCH_RANGE_X=41・EDGE_TH=20・推論帯 (0.45, 5)・DEPTH_MAX=5000・params/baseline/ 前提）。
@@ -23,6 +24,8 @@ from core.params import load_params
 # 「計算経路が変わっていないこと」を検出するためのアンカーである。
 # 期待値は距離範囲ゲート（DEPTH_MIN < z < DEPTH_MAX）の上限が 5000 のときの値。
 # config の上限や推論帯を変えたら取り直すこと。
+# この期待値は横長（処理解像度 528×352）の静止画と、それで校正した baseline 係数の組で取った値である。
+# 処理解像度の向きが違うと画像の縦横比が合わず、照合は不成立（exit 2）になる。その向きの画像と係数で取り直すこと。
 EXPECTED = {
     "2300.jpg": {"mean": 2200.5, "mae": 207.1, "valid": 6318},
 }
@@ -34,7 +37,9 @@ def evaluate(image_path: Path, params, gt_distance: int):
     if image is None:
         raise FileNotFoundError(f"画像読み込み失敗: {image_path}")
 
-    image = cv2.resize(image, config.IMAGE_SIZE)   # (W,H)=(528,352)
+    # 縦横比が処理解像度と合わない画像（例: 横長の静止画を縦長の設定で読む）は、歪めて縮小する前に止める。
+    check_aspect(image.shape[:2], config.IMAGE_SIZE, f"evaluate({image_path.name})")
+    image = cv2.resize(image, config.IMAGE_SIZE)   # (W,H)
     blue, _, red = cv2.split(image)                # BGR順: G は破棄
 
     disp = calcDisparityByZNCC(red, blue,
@@ -90,7 +95,11 @@ def main() -> int:
     matched = 0        # EXPECTED と照合できた枚数。0 のまま終わると「空振り成功」になる
     for img_path in img_paths:
         gt = int(img_path.stem)            # ファイル名=正解距離[mm]
-        mean_d, mode_d, mae, valid_size = evaluate(img_path, params, gt)
+        try:
+            mean_d, mode_d, mae, valid_size = evaluate(img_path, params, gt)
+        except ValueError as e:              # 縦横比が処理解像度と合わないアンカー画像（照合不成立）
+            print(f"[ERROR] {e}")
+            return 2
         print(f"{img_path.name}: 平均={mean_d:7.1f}mm "
               f"最頻={mode_d:7.1f}mm MAE={mae:6.1f}mm (正解={gt}mm) 有効画素数={valid_size}")
 

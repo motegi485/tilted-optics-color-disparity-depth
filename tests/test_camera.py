@@ -42,8 +42,54 @@ def test_preprocess_crop_wider_than_raw_raises(monkeypatch):
         preprocess(_raw())
 
 
+def _marked_raw(row: slice, col: slice) -> np.ndarray:
+    raw = _raw(fill=0)
+    raw[row, col] = 255
+    return raw
+
+
+def _bright_corner(out: np.ndarray) -> str:
+    """出力を上下・左右に 2 等分した 4 象限のうち、最も明るい象限の名前を返す。"""
+    h, w = out.shape[:2]
+    quads = {"top-left": out[:h // 2, :w // 2], "top-right": out[:h // 2, w // 2:],
+             "bottom-left": out[h // 2:, :w // 2], "bottom-right": out[h // 2:, w // 2:]}
+    return max(quads, key=lambda k: float(quads[k].mean()))
+
+
+def test_preprocess_rotates_sideways_raw_upright_counterclockwise():
+    """回転の向きを固定する: 反時計回り 90° では、raw（クロップ内）の右上が出力の左上、左上が左下に来る。"""
+    assert config.SENSOR_ROTATION == "ccw90"
+    x_left, x_right = slice(100, 300), slice(980, 1180)     # クロップ範囲 100..1179 の内側の左端・右端
+    y_top, y_bottom = slice(0, 150), slice(570, 720)
+    assert _bright_corner(preprocess(_marked_raw(y_top, x_right))) == "top-left"
+    assert _bright_corner(preprocess(_marked_raw(y_top, x_left))) == "bottom-left"
+    assert _bright_corner(preprocess(_marked_raw(y_bottom, x_left))) == "bottom-right"
+    assert _bright_corner(preprocess(_marked_raw(y_bottom, x_right))) == "top-right"
+
+
+def test_preprocess_other_rotations_and_mismatched_orientation(monkeypatch):
+    """cw90 は ccw90 の 180° 回転。向きと IMAGE_SIZE の縦横が合わない設定・未知の値は歪める前に raise。"""
+    raw = _marked_raw(slice(0, 150), slice(980, 1180))
+    ccw = preprocess(raw)
+    monkeypatch.setattr(config, "SENSOR_ROTATION", "cw90")
+    assert np.array_equal(preprocess(raw), ccw[::-1, ::-1])
+    monkeypatch.setattr(config, "SENSOR_ROTATION", "none")
+    with pytest.raises(ValueError):
+        preprocess(raw)                                      # 横長のまま縦長の IMAGE_SIZE へは縮小しない
+    monkeypatch.setattr(config, "IMAGE_SIZE", (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0]))
+    assert preprocess(raw).shape == (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0], 3)   # 回転なし＋横長なら通る
+    monkeypatch.setattr(config, "SENSOR_ROTATION", "upside-down")
+    with pytest.raises(ValueError):
+        preprocess(raw)
+
+
+def test_preprocess_output_is_c_contiguous():
+    """視差計算の拡張は行優先の連続配列を前提にするので、前処理の出力は C 連続であること。"""
+    assert preprocess(_raw()).flags["C_CONTIGUOUS"]
+
+
 def test_preprocess_crop_excludes_outside_columns():
-    """中央クロップの範囲外(左右)を変えても出力が変わらないこと(x0=(1280-1080)//2=100 の検証)。"""
+    """中央クロップの範囲外(回転前の raw の左右＝正立後の上下)を変えても出力が変わらないこと(x0=(1280-1080)//2=100 の検証)。"""
     base = _raw(fill=0)
     baseline = preprocess(base)
 

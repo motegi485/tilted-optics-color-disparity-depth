@@ -51,6 +51,7 @@ from checks.evaluate_distance_accuracy import summarize_errors
 from core.depth import compute_depth
 from core.disparity import calcDisparityByZNCC
 from core.params import DepthParams
+from realtime.camera import check_aspect, rotate_upright
 import _rt_disparity_native   # キャッシュの識別にネイティブ版を記録するため（未導入なら上の core.disparity が案内つきで止める）
 
 CACHE_DIR_NAME = "disp_v2"     # 入力識別つきの視差キャッシュの置き場（outputs/cache/<これ>/<設定キー>/）
@@ -104,7 +105,7 @@ def round_to_odd(x: float) -> int:
 
 
 def scale_factor(image_size: tuple[int, int], base_size: tuple[int, int] = tuple(config.IMAGE_SIZE)) -> float:
-    """処理解像度の倍率 r = W'/W_base。アスペクト比が基準（3:2）から 1 % 以上ずれる指定は拒否する。"""
+    """処理解像度の倍率 r = W'/W_base。アスペクト比が基準（base_size の比）から 1 % 以上ずれる指定は拒否する。"""
     w, h = image_size
     bw, bh = base_size
     if w <= 0 or h <= 0 or bw <= 0 or bh <= 0:
@@ -132,26 +133,29 @@ def scaled_settings(base: DispSettings, image_size: tuple[int, int], *, scale_ed
 # ===== 画像 → 視差（realtime.pipeline.process_frame の前半と同じ手順） =====
 
 def preprocess_to(raw: np.ndarray, image_size: tuple[int, int]) -> np.ndarray:
-    """realtime.camera.preprocess の処理解像度を引数化した版（3:2 中央クロップ → INTER_AREA 縮小）。
+    """realtime.camera.preprocess の処理解像度を引数化した版（中央クロップ → 正立に回転 → INTER_AREA 縮小）。
 
     image_size == config.IMAGE_SIZE のとき camera.preprocess と同一結果（テストで保証）。処理解像度の感度解析用。
+    回転は camera.preprocess と同じ関数・同じ順序で行う。
     """
     h, w = raw.shape[:2]
     if (w, h) != tuple(config.WEBCAM_NATIVE_SIZE):
         raise ValueError(f"preprocess_to: raw は {config.WEBCAM_NATIVE_SIZE} (W,H) を想定。実際は {(w, h)}")
     x0 = (w - config.WEBCAM_CROP_W) // 2
     crop = raw[:, x0:x0 + config.WEBCAM_CROP_W]
-    return cv2.resize(crop, tuple(image_size), interpolation=cv2.INTER_AREA)
+    upright = rotate_upright(crop, config.SENSOR_ROTATION)
+    check_aspect(upright.shape[:2], tuple(image_size), "preprocess_to")
+    return cv2.resize(upright, tuple(image_size), interpolation=cv2.INTER_AREA)
 
 
 def calib_image_to_proc(image: np.ndarray, image_size: tuple[int, int]) -> np.ndarray:
-    """calibrate.py と同じ入力ガード（処理解像度そのもの、または 3:2±1 % のフル解像度）→ resize。"""
+    """calibrate.py と同じ入力ガード（処理解像度そのもの、または同じ縦横比 ±1 % のフル解像度）→ resize。"""
     h_raw, w_raw = image.shape[:2]
     if (w_raw, h_raw) != tuple(image_size):
         expected_ratio = image_size[0] / image_size[1]
         actual_ratio = w_raw / h_raw
         if abs(actual_ratio - expected_ratio) / expected_ratio > 0.01:
-            raise ValueError(f"校正画像のサイズ・アスペクト比が不正: (W={w_raw},H={h_raw})・期待 {image_size} か 3:2")
+            raise ValueError(f"校正画像のサイズ・アスペクト比が不正: (W={w_raw},H={h_raw})・期待 {image_size} か同じ縦横比")
     return cv2.resize(image, tuple(image_size))
 
 
@@ -192,7 +196,8 @@ def _cache_identity(src: Path, kind: str, settings: DispSettings) -> dict:
         prep = {"func": "calib_image_to_proc", "resize": "cv2.resize 既定補間"}
     else:
         prep = {"func": "preprocess_to", "native_size": list(config.WEBCAM_NATIVE_SIZE),
-                "crop_w": int(config.WEBCAM_CROP_W), "resize": "INTER_AREA"}
+                "crop_w": int(config.WEBCAM_CROP_W), "rotation": str(config.SENSOR_ROTATION),
+                "resize": "INTER_AREA"}
     return {"kind": kind, "source_sha256": _sha256(src),
             "settings": {"kernel_size": settings.kernel_size, "search_range_x": settings.search_range_x,
                          "edge_th": settings.edge_th, "image_size": list(settings.image_size)},

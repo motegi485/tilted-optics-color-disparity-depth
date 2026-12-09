@@ -97,30 +97,34 @@ def test_hold_valid_without_history_returns_equal_copy():
     assert out is not cur
 
 
+_H, _W = config.IMAGE_SIZE[1], config.IMAGE_SIZE[0]   # 処理解像度の (H,W)。数値は config から導く
+
+
 def test_compose_live_view_puts_input_left_and_depth_right():
-    proc = np.full((352, 528, 3), 40, dtype=np.uint8)
-    panel = np.full((352, 528, 3), 200, dtype=np.uint8)
+    proc = np.full((_H, _W, 3), 40, dtype=np.uint8)
+    panel = np.full((_H, _W, 3), 200, dtype=np.uint8)
     view = compose_live_view(proc, panel, hold_on=True, show_overlay=False)
-    assert view.shape == (352, 1056, 3) and view.dtype == np.uint8
-    assert tuple(int(c) for c in view[176, 100]) == (40, 40, 40)          # 左: 入力画像
-    assert tuple(int(c) for c in view[176, 528 + 100]) == (200, 200, 200)  # 右: 距離マップ
+    assert view.shape == (_H, 2 * _W, 3) and view.dtype == np.uint8
+    assert tuple(int(c) for c in view[_H // 2, 100]) == (40, 40, 40)          # 左: 入力画像
+    assert tuple(int(c) for c in view[_H // 2, _W + 100]) == (200, 200, 200)  # 右: 距離マップ
     # 入力は書き換えない
     assert int(proc.max()) == 40 and int(panel.min()) == 200
 
 
 def test_compose_live_view_overlay_toggles_hint_text():
-    proc = np.zeros((352, 528, 3), dtype=np.uint8)
-    panel = np.zeros((352, 528, 3), dtype=np.uint8)
+    proc = np.zeros((_H, _W, 3), dtype=np.uint8)
+    panel = np.zeros((_H, _W, 3), dtype=np.uint8)
     on = compose_live_view(proc, panel, hold_on=True, show_overlay=True)
     off = compose_live_view(proc, panel, hold_on=True, show_overlay=False)
-    assert on[:40, :528].any()            # 操作ヒントが入力画像の上部に描かれる
-    assert not off[:40, :528].any()       # 非表示なら描かれない
+    assert on[:40, :_W].any()             # 操作ヒントが入力画像の上部に描かれる
+    assert not off[:40, :_W].any()        # 非表示なら描かれない
+    assert not on[:40, _W:].any()         # 操作ヒントは入力画像の幅に収まり、距離マップ側へはみ出さない
 
 
 # ===== draw_colorbar =====
 
 def test_draw_colorbar_vmax_le_vmin_raises():
-    img = np.zeros((352, 528, 3), dtype=np.uint8)
+    img = np.zeros((_H, _W, 3), dtype=np.uint8)
     with pytest.raises(ValueError):
         draw_colorbar(img, vmin=100.0, vmax=100.0)
     with pytest.raises(ValueError):
@@ -128,7 +132,7 @@ def test_draw_colorbar_vmax_le_vmin_raises():
 
 
 def test_draw_colorbar_num_ticks_below_2_raises():
-    img = np.zeros((352, 528, 3), dtype=np.uint8)
+    img = np.zeros((_H, _W, 3), dtype=np.uint8)
     with pytest.raises(ValueError):
         draw_colorbar(img, vmin=0.0, vmax=50000.0, num_ticks=1)
 
@@ -140,12 +144,12 @@ def test_draw_colorbar_too_small_image_raises():
 
 
 def test_draw_colorbar_preserves_shape_and_dtype_and_draws_in_place():
-    img = np.zeros((352, 528, 3), dtype=np.uint8)
+    img = np.zeros((_H, _W, 3), dtype=np.uint8)
     before_id = id(img)
 
     draw_colorbar(img, vmin=0.0, vmax=50000.0)
 
-    assert img.shape == (352, 528, 3)
+    assert img.shape == (_H, _W, 3)
     assert img.dtype == np.uint8
     assert id(img) == before_id
     assert img.any()                                   # 何かしら描画されている
@@ -153,7 +157,7 @@ def test_draw_colorbar_preserves_shape_and_dtype_and_draws_in_place():
 
 def test_draw_colorbar_near_red_at_bottom_far_blue_at_top():
     """近距離(赤)をバー下端、遠距離(青)をバー上端に置く仕様。"""
-    img = np.zeros((352, 528, 3), dtype=np.uint8)
+    img = np.zeros((_H, _W, 3), dtype=np.uint8)
     h, w = img.shape[:2]
     x_in_bar = w - 12                                   # バー内側の列（margin_right=6, bar_w=16 前提）
 
@@ -321,7 +325,7 @@ def test_open_video_writer_raises_and_releases_when_not_opened(tmp_path):
     fake = _FakeVideoWriter(opened=False)
 
     with pytest.raises(RuntimeError):
-        _open_video_writer(tmp_path / "x.mp4", fps=30.0, fourcc="mp4v", frame_size=(528, 352),
+        _open_video_writer(tmp_path / "x.mp4", fps=30.0, fourcc="mp4v", frame_size=config.IMAGE_SIZE,
                             writer_factory=lambda *a, **k: fake)
 
     assert fake.released == 1
@@ -559,7 +563,7 @@ def test_run_live_view_holds_valid_pixels_but_saves_clean_outputs(tmp_path, monk
     src = _LockstepSource(n_frames)
     depths = []
     for k in range(n_frames):
-        d = np.full((352, 528), np.nan, dtype=np.float32)
+        d = np.full((_H, _W), np.nan, dtype=np.float32)
         d[50, 50] = 3000.0                       # 全フレームで有効
         if k == 0:
             d[100, 100] = 2000.0                 # フレーム 0 でだけ有効
@@ -585,9 +589,9 @@ def test_run_live_view_holds_valid_pixels_but_saves_clean_outputs(tmp_path, monk
     run(src, _dummy_params(), record=True, save_viz=True, session="live", log_every=0)
 
     assert len(shown) == n_frames
-    assert all(img.shape == (352, 1056, 3) for img in shown)          # 左: 入力画像、右: 距離マップ
+    assert all(img.shape == (_H, 2 * _W, 3) for img in shown)         # 左: 入力画像、右: 距離マップ
     black = (0, 0, 0)
-    px = [tuple(int(c) for c in img[100, 528 + 100]) for img in shown]
+    px = [tuple(int(c) for c in img[100, _W + 100]) for img in shown]
     assert px[0] != black                         # フレーム 0: 有効画素そのもの
     assert px[1] != black                         # フレーム 1: hold ON なので直前の有効値が残る
     assert px[2] == black                         # フレーム 2: v キーで hold OFF
@@ -597,7 +601,7 @@ def test_run_live_view_holds_valid_pixels_but_saves_clean_outputs(tmp_path, monk
         saved = np.load(str(outputs / f"{k:06d}.npy"))
         np.testing.assert_array_equal(saved, depths[k])               # 保存する depth は process_frame の出力のまま
         viz = cv2.imread(str(outputs / f"{k:06d}_viz.png"))
-        assert viz.shape == (352, 528, 3)                             # 保存 viz は距離マップだけ（並置しない）
+        assert viz.shape == (_H, _W, 3)                               # 保存 viz は距離マップだけ（並置しない）
         if k > 0:
             assert tuple(int(c) for c in viz[100, 100]) == black      # 保存 viz には valid-hold を掛けない
 

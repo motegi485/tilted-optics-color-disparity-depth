@@ -5,8 +5,8 @@
 （root `params/fit_result.csv`）を生成する。本スクリプトは `params/` には一切触れない。
 
 最重要要件＝校正と推論の取得条件一致。そのため取得経路は推論と完全同一にする:
-`realtime.camera.WebcamSource`（取得）と共有 `preprocess`（3:2 中央クロップ 1280→1080 →
-INTER_AREA → 528×352）を **再利用** し、取得・前処理を独自に再実装しない。視差チェック（任意）
+`realtime.camera.WebcamSource`（取得）と共有 `preprocess`（中央クロップ 1280→1080 → 正立に回転 →
+INTER_AREA → 352×528）を **再利用** し、取得・前処理を独自に再実装しない。視差チェック（任意）
 も `core.disparity.calcDisparityByZNCC` を **読むだけ** で純関数呼び出しする。
 
 書き込み先は `data/calib_imgs/` のみ（`params/`・`outputs/` には触れない）。プロンプト/
@@ -141,13 +141,13 @@ def capture_burst(source: WebcamSource, n: int) -> np.ndarray | None:
 
 def save_calib_png(proc_bgr: np.ndarray, dist: int, out_dir: Path,
                    allow_overwrite: bool) -> bool:
-    """preprocess 済み (352,528,3) BGR を PNG（可逆・lossless）で out_dir/{dist}.png に保存する。
+    """preprocess 済み (528,352,3) BGR（正立・縦長）を PNG（可逆・lossless）で out_dir/{dist}.png に保存する。
 
     webcam は既に 4:2:0 で R/B 横解像が落ちているため、JPEG 保存による二重クロマ間引きを避ける
-    （PNG 必須）。保存前に shape=(352,528,3) を検証（IMAGE_SIZE 整合）。
+    （PNG 必須）。保存前に shape=(528,352,3) を検証（IMAGE_SIZE 整合）。
     既存ファイルがあり allow_overwrite=False のときは上書き確認を行い、否なら保存せず False を返す。
     """
-    expected = (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0], 3)  # (H,W,3)=(352,528,3)
+    expected = (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0], 3)  # (H,W,3)=(528,352,3)
     if proc_bgr.shape != expected:
         raise ValueError(
             f"save_calib_png: 保存対象は {expected} を想定。実際は {proc_bgr.shape}（IMAGE_SIZE 不整合）")
@@ -193,7 +193,7 @@ def save_calib_raw(raw_bgr: np.ndarray, dist: int, out_dir: Path, allow_overwrit
 
 
 def run_subfunc_check(proc_bgr: np.ndarray) -> None:
-    """保存した (528,352) で視差を試算し、撮影品質を即時に診断する（任意）。
+    """保存した処理解像度の画像で視差を試算し、撮影品質を即時に診断する（任意）。
 
     pipeline/evaluate と同一のチャンネル分割（cv2.split の BGR 順で G を破棄し blue/red を割当）と
     同一の視差上限ゲート（|d|>DISP_MAX を NaN）を当て、有効点数・pos/neg 点数・|d| 最大・clip 警告・
@@ -286,7 +286,7 @@ def _capture_one_distance(source: WebcamSource, dist: int, n: int, save_raw: boo
                 continue
             return
 
-        proc = preprocess(raw_avg)  # (1280,720) raw → (352,528,3)。平均後に1回だけ適用
+        proc = preprocess(raw_avg)  # (1280,720) raw → (528,352,3)・正立。平均後に1回だけ適用
         saved = save_calib_png(proc, dist, config.CALIB_IMGS_DIR, allow_overwrite=is_reshoot)
         if saved and save_raw:      # 処理解像度の実験用に preprocess 前の raw も残す（--save-raw）
             save_calib_raw(raw_avg, dist, config.CALIB_RAW_DIR, allow_overwrite=is_reshoot)

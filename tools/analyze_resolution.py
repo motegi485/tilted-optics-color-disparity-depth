@@ -5,7 +5,7 @@
 
 校正 raw（`capture_calib --save-raw` が `data/calib_raw/<距離>.png` に残す 1280×720 のバースト平均）と評価 raw
 （`data/captures/<session>/<idx>.png`）から、処理解像度ごとに校正画像・評価フレームを `preprocess_to` で作り直し、
-  K・S を解像度比 r = W/528 でスケール（K' = round_to_odd(K·r)、S' = round_to_odd(S·r)。T は既定で固定・--scale-edge-th で T/r）
+  K・S を解像度比 r = W/W_base（W_base は config.IMAGE_SIZE の幅）でスケール（K' = round_to_odd(K·r)、S' = round_to_odd(S·r)。T は既定で固定・--scale-edge-th で T/r）
   → 校正帯 (low·r, high·r)・RANSAC 閾値 th·r で校正（tools.analysis_common.calibrate_from_disparity）
   → 距離別精度（群: interior／at_calib／extrap × 推論ゲート: nogate＝なし／bandgate＝校正帯）・有効画素率・σ_d・計算時間
 を解像度ごとに 1 行にまとめる（tools.analysis_common のキャッシュを使うので同じ解像度の再実行は速い）。
@@ -59,7 +59,7 @@ from tools.analysis_common import (
 )
 from tools.analyze_disparity_settings import bench_setting, stability_summary
 
-DEFAULT_SIZES = ["1056x704", "792x528", "660x440", "528x352", "396x264", "264x176"]
+DEFAULT_SIZES = ["704x1056", "528x792", "440x660", "352x528", "264x396", "176x264"]   # 縦長 2:3（config.IMAGE_SIZE の 2〜0.5 倍）
 EVAL_KEYS = ["mae_mean_mm", "abs_bias_max_mm", "rmse_mean_mm", "valid_rate_mean"]
 GROUPS = ("interior", "at_calib", "extrap")
 GATES = ("nogate", "bandgate")
@@ -79,10 +79,10 @@ COLUMNS = (["width", "height", "scale", "kernel_size", "search_range_x", "edge_t
 
 
 def parse_size(text: str) -> tuple[int, int]:
-    """'1056x704' → (1056, 704)。形式・正値・3:2 ± 1 % を検証する（不正は ValueError）。"""
+    """'704x1056' → (704, 1056)。形式・正値・config.IMAGE_SIZE と同じ縦横比 ± 1 % を検証する（不正は ValueError）。"""
     parts = text.lower().replace("×", "x").split("x")
     if len(parts) != 2 or not all(p.strip().isdigit() for p in parts):
-        raise ValueError(f"--image-sizes は WxH 形式（例 1056x704）: {text!r}")
+        raise ValueError(f"--image-sizes は WxH 形式（例 704x1056）: {text!r}")
     size = (int(parts[0]), int(parts[1]))
     scale_factor(size)          # 正値・アスペクト比の検証
     return size
@@ -209,11 +209,11 @@ def _plots(rows: list[dict], bench_rows: list[dict], out_dir: Path) -> None:
         ax.legend(fontsize=8)
     ax = axes[1, 1]
     ax.plot(x, [r["sigma_median_px"] for r in rs], "o-", label="sigma_d median [px]")
-    ax.plot(x, [r["sigma_median_base_px"] for r in rs], "s--", label="sigma_d median / r [px @528]")
+    ax.plot(x, [r["sigma_median_base_px"] for r in rs], "s--", label="sigma_d median / r [px @base]")
     ax.set_ylabel("temporal noise")
     ax.legend(fontsize=8)
     for ax in axes.flat:
-        ax.set_xlabel("processing width W [px] (K, S scaled with W/528)")
+        ax.set_xlabel("processing width W [px] (K, S scaled with W/W_base)")
         ax.set_xticks(x)
         ax.grid(True, alpha=0.3)
     fig.tight_layout()
@@ -235,15 +235,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="capture_calib --save-raw の raw（<距離>.png・1280x720）")
     parser.add_argument("--calib-distances", type=int, nargs="*", default=None,
                         help="校正に使う距離 [mm] のサブセット（既定: ディレクトリ内すべて）")
-    parser.add_argument("--image-sizes", nargs="*", default=DEFAULT_SIZES, help="WxH（3:2）。小さい順に処理する")
-    parser.add_argument("--base-kernel", type=int, default=config.KERNEL_SIZE, help="528x352 での K（解像度比でスケール）")
+    parser.add_argument("--image-sizes", nargs="*", default=DEFAULT_SIZES, help="WxH（config.IMAGE_SIZE と同じ縦横比）。小さい順に処理する")
+    parser.add_argument("--base-kernel", type=int, default=config.KERNEL_SIZE, help="基準解像度（config.IMAGE_SIZE）での K（解像度比でスケール）")
     parser.add_argument("--base-search-range", type=int, default=config.SEARCH_RANGE_X,
-                        help="528x352 での S（解像度比でスケール。現行の config の値は 41）")
+                        help="基準解像度での S（解像度比でスケール。現行の config の値は 41）")
     parser.add_argument("--edge-th", type=float, default=float(config.EDGE_TH))
     parser.add_argument("--scale-edge-th", action="store_true", help="T も T/r にスケールする（既定: 固定）")
-    parser.add_argument("--band-low", type=float, default=config.DISP_PLOT_LOW, help="528x352 での校正帯下限 [px]")
-    parser.add_argument("--band-high", type=float, default=config.DISP_PLOT_HEIGHT, help="528x352 での校正帯上限 [px]")
-    parser.add_argument("--ransac-th", type=float, default=config.RANSAC_RESIDUAL_TH, help="528x352 での RANSAC 閾値 [行]")
+    parser.add_argument("--band-low", type=float, default=config.DISP_PLOT_LOW, help="基準解像度での校正帯下限 [px]")
+    parser.add_argument("--band-high", type=float, default=config.DISP_PLOT_HEIGHT, help="基準解像度での校正帯上限 [px]")
+    parser.add_argument("--ransac-th", type=float, default=config.RANSAC_RESIDUAL_TH, help="基準解像度での RANSAC 閾値 [行]")
     parser.add_argument("--skip-first", type=int, default=0)
     parser.add_argument("--frames-per-session", type=int, default=30)
     parser.add_argument("--bench-sessions", nargs="*", default=None,

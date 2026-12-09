@@ -17,15 +17,15 @@ from core.depth import compute_depth
 
 
 def process_frame(proc_bgr, params):
-    """proc_bgr: preprocess 済み (352,528,3) uint8 BGR -> depth_map(float32, NaN 伝播)。
+    """proc_bgr: preprocess 済み (528,352,3) uint8 BGR（正立・縦長）-> depth_map(float32, NaN 伝播)。
 
     形状と dtype をここで強制する。参照式の y は行番号そのものであり、
-    校正係数 v/u/ā は処理解像度 config.IMAGE_SIZE=(528,352) の y スケールに紐づく。別解像度の
+    校正係数 v/u/ā は処理解像度 config.IMAGE_SIZE=(352,528) の y スケールに紐づく。別解像度の
     配列を渡すと同じ物理位置の y が変わるのに同じ係数が適用され、無音で誤った距離を返す。
     """
     if not isinstance(proc_bgr, np.ndarray):
         raise ValueError(f"process_frame: np.ndarray を想定。実際は {type(proc_bgr)!r}")
-    expected_shape = (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0], 3)   # (H,W,C)=(352,528,3)
+    expected_shape = (config.IMAGE_SIZE[1], config.IMAGE_SIZE[0], 3)   # (H,W,C)=(528,352,3)
     if proc_bgr.shape != expected_shape:
         raise ValueError(
             f"process_frame: 入力は {expected_shape} (H,W,C) を想定。"

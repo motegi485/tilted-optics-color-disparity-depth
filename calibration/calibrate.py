@@ -154,19 +154,19 @@ def main():
             print(f"スキップ: 画像読み込み失敗 → {path.name}")
             continue
 
-        # 入力ガード: 処理解像度そのもの、または3:2アスペクト比(±1%)の
+        # 入力ガード: 処理解像度そのもの、または同じ縦横比(±1%)の
         # フル解像度静止画のみ許可する。raw(1280x720=16:9等)の誤投入は非等方リサイズで
         # 幾何が歪んだ params を無警告生成するため、ここで止める。
         h_raw, w_raw = image.shape[:2]
         if (w_raw, h_raw) != config.IMAGE_SIZE:
-            expected_ratio = config.IMAGE_SIZE[0] / config.IMAGE_SIZE[1]   # 3:2
+            expected_ratio = config.IMAGE_SIZE[0] / config.IMAGE_SIZE[1]   # 縦長 2:3
             actual_ratio = w_raw / h_raw
             if abs(actual_ratio - expected_ratio) / expected_ratio > 0.01:
                 raise ValueError(
                     f"校正画像のサイズ・アスペクト比が不正です → {path.name}: "
                     f"実 shape=(W={w_raw},H={h_raw})（比={actual_ratio:.4f}）。"
                     f"期待は処理解像度 {config.IMAGE_SIZE} 一致、"
-                    f"またはアスペクト比 3:2（={expected_ratio:.4f}）±1% のフル解像度静止画"
+                    f"または同じ縦横比（W/H={expected_ratio:.4f}）±1% のフル解像度静止画"
                 )
         image = cv2.resize(image, config.IMAGE_SIZE)   # 推論と同一サイズにそろえる
 

@@ -24,12 +24,49 @@ import config
 logger = logging.getLogger(__name__)
 
 
-def preprocess(raw: np.ndarray) -> np.ndarray:
-    """raw(1280x720 BGR) -> (352,528,3) BGR。横中央クロップで 3:2 化 → INTER_AREA 縮小。
+_ROTATE_CODES = {
+    "ccw90": cv2.ROTATE_90_COUNTERCLOCKWISE,
+    "cw90": cv2.ROTATE_90_CLOCKWISE,
+}
 
-    全 source 共通の唯一の前処理。横クロップは、合焦面（POF: Plane Of Focus）と距離を対応づける軸
-    （画像の縦方向 y）に影響せず、縦の距離分解能を保つ。縮小は INTER_AREA でエイリアスを抑える
-    （クロマサブサンプリング 4:2:0 で既に解像度の落ちている R/B をこれ以上荒らさないため）。
+
+def rotate_upright(img: np.ndarray, rotation: str) -> np.ndarray:
+    """横倒しに写ったフレームを正立に戻す（rotation は config.SENSOR_ROTATION と同じ値）。
+
+    センサ（カメラボディ）だけを 90° 回して使うと、出力フレームは横長のまま景色が横倒しになる。
+    ここで正立に戻すので、以降の処理では「色視差は水平（列）方向、ピントの合う距離は行ごとに変わる」
+    という前提がそのまま成り立つ。90° 単位の回転は画素の並べ替えだけで、値は変わらない。
+    cv2.rotate は C 連続の新しい配列を返す（視差計算の拡張は行優先の連続配列を前提にしている）。
+    """
+    if rotation == "none":
+        return img
+    if rotation not in _ROTATE_CODES:
+        raise ValueError(
+            f"rotate_upright: rotation は 'none' / 'ccw90' / 'cw90' のいずれか。実際は {rotation!r}")
+    return cv2.rotate(img, _ROTATE_CODES[rotation])
+
+
+def check_aspect(src_hw: tuple[int, int], image_size: tuple[int, int], who: str) -> None:
+    """縮小前の画像 (H,W) と縮小先 image_size (W,H) の縦横比が 1 % を超えてずれていたら止める。
+
+    向きの設定（SENSOR_ROTATION）と処理解像度（IMAGE_SIZE）の縦横が食い違うと、画像が歪んだまま
+    縮小され、誤った距離が無警告で出る。その取り違えをここで検出する。
+    """
+    h, w = src_hw
+    expected = image_size[0] / image_size[1]
+    if abs(w / h - expected) / expected > 0.01:
+        raise ValueError(
+            f"{who}: 縮小前の画像 (W={w},H={h}) と処理解像度 {tuple(image_size)} (W,H) の縦横比が合いません。"
+            f"config.SENSOR_ROTATION と IMAGE_SIZE の向きを確認してください")
+
+
+def preprocess(raw: np.ndarray) -> np.ndarray:
+    """raw(1280x720 BGR・横倒し) -> (528,352,3) BGR（正立・縦長）。中央クロップ → 正立に回転 → INTER_AREA 縮小。
+
+    全 source 共通の唯一の前処理。順序は「クロップ → 回転 → 縮小」に固定する（校正・推論・再生照合が
+    すべてこの関数を通るので、ここを変えると保存済みデータの再現一致が崩れる）。
+    クロップは回転前の raw の左右（黒帯）を落とす。回転後はこれが画像の上下になる。
+    縮小は INTER_AREA でエイリアスを抑える（色差が間引かれて既に解像度の落ちている R/B をこれ以上荒らさないため）。
     """
     # numpy の shape は (H, W, C)。config は (W, H) 順なので (w, h) に並べ替えて比較する。
     h, w = raw.shape[:2]
@@ -42,8 +79,10 @@ def preprocess(raw: np.ndarray) -> np.ndarray:
             f"preprocess: WEBCAM_CROP_W({config.WEBCAM_CROP_W}) が raw 幅({w})を超えています（負インデックス crop 防止）"
         )
     x0 = (w - config.WEBCAM_CROP_W) // 2            # 中央クロップの左端: (1280-1080)//2 = 100
-    crop = raw[:, x0:x0 + config.WEBCAM_CROP_W]     # 縦は全行保持・横のみ 1080 に（3:2）。view なのでコピーなし
-    return cv2.resize(crop, config.IMAGE_SIZE, interpolation=cv2.INTER_AREA)
+    crop = raw[:, x0:x0 + config.WEBCAM_CROP_W]     # 縦は全行保持・横のみ 1080 に（黒帯を除く）。view なのでコピーなし
+    upright = rotate_upright(crop, config.SENSOR_ROTATION)   # (720,1080) -> (1080,720)。正立・縦長
+    check_aspect(upright.shape[:2], config.IMAGE_SIZE, "preprocess")
+    return cv2.resize(upright, config.IMAGE_SIZE, interpolation=cv2.INTER_AREA)
 
 
 def _verify_native(frame: np.ndarray, who: str) -> None:

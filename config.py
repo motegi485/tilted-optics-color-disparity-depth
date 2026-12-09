@@ -23,13 +23,19 @@ BASELINE_DIR = PARAMS_DIR / "baseline"
 BASELINE_PARAMS_PATH = BASELINE_DIR / "fit_result.csv"
 
 # ===== 画像処理 =====
-# cv2.resize の (width, height) 順。(528,352)=カメラ（Canon EOS R10）の 3:2 を歪みなくリサイズ
-IMAGE_SIZE = (528, 352)
+# センサ（カメラボディ）の向き。ボディだけを光軸まわりに 90° 回して縦長で使う（開口フィルタとアオリの向きはそのまま）。
+# カメラの出力フレームは横長（1280x720）のままで景色が横倒しに写るので、前処理（realtime/camera.py の preprocess）で
+# 正立に戻してから処理する。値は正立に戻す回転の向き: "ccw90"（反時計回り 90°）/ "cw90"（時計回り 90°）/ "none"（回さない）。
+# 変えるときは IMAGE_SIZE の縦横も合わせる（合わないと preprocess が ValueError で止める）。校正も取り直す。
+SENSOR_ROTATION = "ccw90"
+
+# cv2.resize の (width, height) 順。(352,528)=正立に戻した縦長 2:3 の映像（中央 1080x720 を回して 720x1080）を歪みなく縮小
+IMAGE_SIZE = (352, 528)
 
 # ===== 視差算出 (core/disparity.py へ注入) =====
 # KERNEL_SIZE と EDGE_TH は、精度と計算時間・有効画素数のバランスを見て実験的に選んだ値
-KERNEL_SIZE = 25         # ZNCC 窓の一辺 [px]（奇数）。この画像サイズ（528×352）で実験的に最も精度が良かった大きさ
-SEARCH_RANGE_X = 41      # 水平探索幅 [px]（奇数）。探索範囲は ±(S-1)/2 = ±20 px（ピークを探せるのは両端を除く約 ±19.5 px まで）。対象距離（約 1〜4 m）の予測最大視差は約 14 px で、それに余裕を持たせた値
+KERNEL_SIZE = 25         # ZNCC 窓の一辺 [px]（奇数）。横長 528×352（縮小率は現在と同じ）で実験的に最も精度が良かった大きさ
+SEARCH_RANGE_X = 41      # 水平探索幅 [px]（奇数）。探索範囲は ±(S-1)/2 = ±20 px（ピークを探せるのは両端を除く約 ±19.5 px まで）。光学配置や画面の行数で最大視差は変わるので、校正撮影のときに探索端への張り付きが無いかを確かめる
 EDGE_TH = 20            # 縦エッジとみなす水平勾配強度（0〜255）の下限。校正・推論で統一
 
 # ===== ゲーティング (evaluate/pipeline 層で適用) =====
@@ -57,8 +63,8 @@ RANSAC_MIN_POINTS   = 10   # 有効な点の個数 n_pos/n_neg が、それぞ�
 # ===== webcam capture =====
 CAPTURE_BACKEND      = cv2.CAP_MSMF      # 実測で DSHOW は暗フレーム → MSMF
 CAPTURE_DEVICE_INDEX = 0
-WEBCAM_NATIVE_SIZE   = (1280, 720)       # (W,H) 実測ネイティブ。preprocess/source で検証(raise)
-WEBCAM_CROP_W        = 1080              # 3:2 中央クロップ幅（高さは720全行）
+WEBCAM_NATIVE_SIZE   = (1280, 720)       # (W,H) 実測ネイティブ（回転前の raw。センサを回しても出力は横長のまま）。preprocess/source で検証(raise)
+WEBCAM_CROP_W        = 1080              # 回転前の raw での中央クロップ幅（左右の黒帯を除いた 3:2 の映像。高さは720全行）
 LIVE_WAIT_TIMEOUT_S = 8.0    # 実フィード待ちの上限（cold-start 実測 ~3.3s に余裕）
 LIVE_DIFF_STD_TH    = 0.5    # 時間方向の画素 std 閾値（placeholder=0.0 / live≈1.3）
 
