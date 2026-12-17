@@ -24,6 +24,7 @@ target/
 
 # AI エージェント用のローカル設定
 .claude/settings.local.json
+.claude/rules/operations.local.md
 CLAUDE.local.md
 
 # 実行時の生成物（撮影データ・出力。サンプルは assets/sample/ にある）

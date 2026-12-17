@@ -7,7 +7,6 @@
 - 利用者向けの入口は `README.md`（原理・処理の流れ・コードの読み順・実行手順）。
 - `LICENSE`（BSD-3-Clause）、`NOTICE`（元にした MIT コードの表示）、`CITATION.cff`（引用のお願い）。
 - 図は `assets/readme/`、データ無しで試すサンプルは `assets/sample/`。
-- **`CLAUDE.md` と `AGENTS.md` は同一内容を保つ。** 片方を変えたらもう片方も変える。
 
 ## コマンド（Windows 11 / PowerShell）
 
